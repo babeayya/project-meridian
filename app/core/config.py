@@ -129,7 +129,7 @@ class Settings(BaseSettings):
         if "generativelanguage.googleapis.com" in url and self._is_openrouter_model(
             self.llm_model_classify
         ):
-            return "gemini-flash-lite-latest"
+            return "gemini-3.1-flash-lite"
         if "api.groq.com" in url and self._is_openrouter_model(self.llm_model_classify):
             return "llama-3.1-8b-instant"
         return self.llm_model_classify
@@ -140,7 +140,11 @@ class Settings(BaseSettings):
             return [m.strip() for m in self.llm_fallback_models.split(",") if m.strip()]
         url = self.resolved_llm_base_url
         if "generativelanguage.googleapis.com" in url:
-            return ["gemini-flash-lite-latest", "gemini-3-flash-preview"]
+            return [
+                "gemini-3.1-flash-lite",
+                "gemini-flash-lite-latest",
+                "gemini-3-flash-preview",
+            ]
         if "api.groq.com" in url:
             return ["llama-3.1-8b-instant"]
         if "openrouter.ai" in url:

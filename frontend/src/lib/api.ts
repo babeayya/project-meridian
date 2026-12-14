@@ -41,9 +41,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<Envelope<T>
   return res.json();
 }
 
-export const get = <T>(path: string) => request<T>(path);
-export const post = <T>(path: string, body?: unknown) =>
-  request<T>(path, { method: "POST", body: body ? JSON.stringify(body) : "{}" });
+export const get = <T>(path: string, init?: RequestInit) => request<T>(path, init);
+export const post = <T>(path: string, body?: unknown, init?: RequestInit) =>
+  request<T>(path, { method: "POST", body: body ? JSON.stringify(body) : "{}", ...init });
 
 /** Health endpoints return bare JSON without the {data, meta} envelope. */
 export async function getRaw<T>(path: string): Promise<T> {

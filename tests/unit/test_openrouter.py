@@ -104,8 +104,9 @@ def test_settings_auto_configures_gemini_when_gemini_key_present():
     )
     assert s.resolved_llm_api_key == "AQ.test_gemini"
     assert s.resolved_llm_model_analysis == "gemini-3.1-flash-lite"
-    assert s.resolved_llm_model_classify == "gemini-flash-lite-latest"
+    assert s.resolved_llm_model_classify == "gemini-3.1-flash-lite"
     assert s.llm_fallback_model_list == [
+        "gemini-3.1-flash-lite",
         "gemini-flash-lite-latest",
         "gemini-3-flash-preview",
     ]

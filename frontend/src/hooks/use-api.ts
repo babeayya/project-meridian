@@ -169,7 +169,12 @@ export function useNews(id: string) {
 export function useRefreshNews(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => post<unknown>(`/companies/${id}/news/refresh?lookback_days=14`),
+    mutationFn: () =>
+      post<unknown>(
+        `/companies/${id}/news/refresh?lookback_days=14`,
+        undefined,
+        { signal: AbortSignal.timeout(45_000) },
+      ),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["news", id] });
       qc.invalidateQueries({ queryKey: ["sentiment", id] });
