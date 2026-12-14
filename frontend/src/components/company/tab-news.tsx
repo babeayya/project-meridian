@@ -32,6 +32,11 @@ export function NewsTab({ id }: { id: string }) {
               </Button>
             }
           />
+          {refresh.isError && (
+            <div className="border-b border-line bg-down/5 px-4 py-2 text-xs text-down">
+              Refresh failed: {refresh.error instanceof Error ? refresh.error.message : String(refresh.error)}
+            </div>
+          )}
           {isLoading ? (
             <div className="space-y-2 p-4">
               {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-12" />)}

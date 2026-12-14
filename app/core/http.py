@@ -36,6 +36,7 @@ class HttpClient:
         params: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
         attempts: int = 3,
+        request_timeout: float | None = None,
     ) -> httpx.Response:
         async for attempt in AsyncRetrying(
             stop=stop_after_attempt(attempts),
@@ -44,7 +45,10 @@ class HttpClient:
             reraise=True,
         ):
             with attempt:
-                resp = await self._client.get(url, params=params, headers=headers)
+                req_kwargs: dict[str, Any] = {"params": params, "headers": headers}
+                if request_timeout is not None:
+                    req_kwargs["timeout"] = request_timeout
+                resp = await self._client.get(url, **req_kwargs)
                 resp.raise_for_status()
                 return resp
         raise AssertionError("unreachable")  # pragma: no cover

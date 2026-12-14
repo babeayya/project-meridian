@@ -1,4 +1,6 @@
 """Fallback-chain semantics: failures cascade, budgets skip, all-fail raises."""
+import asyncio
+
 import pytest
 
 from app.core.control import MemoryControlPlane, RateLimit
@@ -91,3 +93,35 @@ async def test_exhausted_budget_skips_provider():
     )
     assert provider == "b"
     assert a.calls == 0
+
+
+async def test_call_all_skips_slow_provider_after_timeout():
+    class SlowAdapter(ProviderAdapter):
+        name = "slow"
+        regions = frozenset({Region.GLOBAL})
+        capabilities = frozenset({Capability.NEWS})
+        rate_limit = RateLimit(per_minute=100)
+
+        async def news(self, **kwargs):
+            await asyncio.sleep(5)
+            return ["late"]
+
+    class FastAdapter(ProviderAdapter):
+        name = "fast"
+        regions = frozenset({Region.GLOBAL})
+        capabilities = frozenset({Capability.NEWS})
+        rate_limit = RateLimit(per_minute=100)
+
+        async def news(self, **kwargs):
+            return ["quick"]
+
+    plane = MemoryControlPlane()
+    registry = ProviderRegistry(
+        [SlowAdapter(None), FastAdapter(None)],
+        plane,
+        chains={Capability.NEWS: ["slow", "fast"]},
+    )
+    results = await registry.call_all(
+        Capability.NEWS, Region.GLOBAL, "news", per_provider_timeout=0.05
+    )
+    assert results == [(["quick"], "fast")]

@@ -110,14 +110,31 @@ class ProviderRegistry:
         raise DataUnavailable(capability.value, tried)
 
     async def call_all(self, capability: Capability, region: Region,
-                       method: str, **kwargs: Any) -> list[tuple[Any, str]]:
+                       method: str,
+                       per_provider_timeout: float | None = None,
+                       **kwargs: Any) -> list[tuple[Any, str]]:
         """Fan out to every eligible provider in parallel; return all successes."""
         eligible = []
         for adapter in self._eligible(capability, region):
             if await self._gate(adapter) is None:
                 eligible.append(adapter)
+
+        async def _run_one(adapter: ProviderAdapter) -> Any:
+            if per_provider_timeout is None:
+                return await self._invoke(adapter, method, kwargs)
+            try:
+                return await asyncio.wait_for(
+                    self._invoke(adapter, method, kwargs),
+                    timeout=per_provider_timeout,
+                )
+            except TimeoutError:
+                await self.control.record_failure(adapter.name)
+                await self._log(adapter.name, method, False,
+                                int(per_provider_timeout * 1000), "timeout")
+                raise
+
         results = await asyncio.gather(
-            *(self._invoke(a, method, kwargs) for a in eligible),
+            *(_run_one(a) for a in eligible),
             return_exceptions=True,
         )
         out: list[tuple[Any, str]] = []

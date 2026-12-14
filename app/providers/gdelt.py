@@ -23,6 +23,8 @@ class GdeltAdapter(ProviderAdapter):
             DOC_URL,
             params={"query": q, "mode": "ArtList", "format": "json",
                     "maxrecords": 50, "timespan": span, "sort": "DateDesc"},
+            attempts=1,
+            request_timeout=5.0,
         )
         out = []
         for a in data.get("articles", []):
