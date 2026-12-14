@@ -52,6 +52,13 @@ class Settings(BaseSettings):
     openrouter_api_key: str = ""
     llm_model_analysis: str = "anthropic/claude-sonnet-4.5"
     llm_model_classify: str = "anthropic/claude-haiku-4.5"
+    llm_fallback_models: str = (
+        "nvidia/nemotron-3-ultra-550b-a55b:free,"
+        "nvidia/nemotron-3.5-super-vl:free,"
+        "meta/muse-ember-1.1:free,"
+        "nvidia/nemotron-3.5-lightning:free,"
+        "openrouter/free"
+    )
 
     # Data providers — adapters register only when their key is present.
     alpha_vantage_api_key: str = ""
@@ -75,6 +82,10 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def llm_fallback_model_list(self) -> list[str]:
+        return [m.strip() for m in self.llm_fallback_models.split(",") if m.strip()]
 
 
 @lru_cache

@@ -70,7 +70,8 @@ async def build_container(settings: Settings) -> Container:
         build_adapters(settings, http), control, call_logger=call_logger.log
     )
     llm = (OpenRouterClient(http_raw, settings.openrouter_api_key,
-                            settings.llm_model_analysis)
+                            settings.llm_model_analysis,
+                            fallback_models=settings.llm_fallback_model_list)
            if settings.openrouter_api_key else None)
     return Container(
         settings=settings, engine=engine, session_factory=session_factory,
