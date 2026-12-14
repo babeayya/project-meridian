@@ -276,6 +276,9 @@ class AiAgentService:
             )
         context = await self._context_for(agent, company_id)
         context_json = json.dumps(context, default=str)
+        # Release the DB connection before calling the external LLM API so
+        # serverless Postgres poolers do not close an idle transaction socket.
+        await self.ai.session.commit()
         result = await self.llm.structured(
             AGENT_SCHEMAS[agent],
             system=AGENT_PROMPTS[agent] + "\nAll data below is the complete "
@@ -283,8 +286,8 @@ class AiAgentService:
             user=f"<context>\n{context_json}\n</context>")
         output = result.output.model_dump()
         row = AiAnalysis(
-            company_id=company_id, agent=agent, output=output,
-            model=result.usage.model, prompt_version=PROMPT_VERSION,
+            company_id=company_id, agent=agent[:32], output=output,
+            model=result.usage.model[:64], prompt_version=PROMPT_VERSION[:16],
             input_refs={"context_keys": sorted(context.keys())},
             tokens_in=result.usage.tokens_in, tokens_out=result.usage.tokens_out,
             confidence=output.get("confidence"))

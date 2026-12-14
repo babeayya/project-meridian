@@ -2,6 +2,7 @@ import difflib
 import uuid
 
 from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.company import Company, CompanyAlias, Listing
@@ -77,5 +78,14 @@ class CompanyRepository:
             yahoo_symbol=yahoo_symbol, currency=currency, is_primary=True,
         ))
         self.session.add(company)
-        await self.session.flush()
-        return company
+        try:
+            async with self.session.begin_nested():
+                await self.session.flush()
+            return company
+        except IntegrityError:
+            # Concurrent resolve raced on (ticker, exchange) — return the winner.
+            self.session.expunge(company)
+            existing = await self.get_by_ticker(ticker, exchange)
+            if existing:
+                return await self.session.get_one(Company, existing.company_id)
+            raise

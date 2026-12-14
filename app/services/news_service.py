@@ -7,6 +7,7 @@ with method='lexicon' and low confidence — degraded, never silent.
 import asyncio
 import difflib
 import uuid
+from datetime import datetime
 
 import structlog
 from pydantic import BaseModel, Field
@@ -83,11 +84,15 @@ class NewsService:
             raise EntityNotFound(f"Company {company_id} not found")
         listing = await self.companies.primary_listing(company_id)
         query = listing.ticker if listing else company.name
+        company_name = company.name
+        # Release the DB connection before slow external provider fetches so
+        # serverless Postgres poolers (e.g. Neon) do not drop an idle socket.
+        await self.news.session.commit()
 
         batches = await self.registry.call_all(
             Capability.NEWS, Region.GLOBAL, "news",
             per_provider_timeout=3.5,
-            query=query, company_name=company.name, lookback_days=lookback_days)
+            query=query, company_name=company_name, lookback_days=lookback_days)
 
         merged: list[tuple[NewsItemDTO, str]] = []
         for items, provider in batches:
@@ -113,14 +118,16 @@ class NewsService:
         stored = 0
         for item, provider, h in kept:
             self.news.add(NewsArticle(
-                company_id=company_id, url=item.url, url_hash=h,
-                headline=item.headline, summary=item.summary, outlet=item.outlet,
-                published_at=item.published_at, language=item.language,
-                provider=provider))
+                company_id=company_id, url=item.url[:1000], url_hash=h,
+                headline=item.headline, summary=item.summary,
+                outlet=item.outlet[:200] if item.outlet else None,
+                published_at=item.published_at,
+                language=item.language[:8] if item.language else None,
+                provider=provider[:32]))
             stored += 1
         await self.news.session.flush()
 
-        classified = await self.classify_pending(company_id, company.name)
+        classified = await self.classify_pending(company_id, company_name)
         return {"fetched": len(merged), "new": stored, "classified": classified,
                 "providers": sorted({p for _, p in batches})}
 
@@ -129,23 +136,31 @@ class NewsService:
         pending = await self.news.unanalyzed(company_id)
         if not pending:
             return 0
+        pending_items = [
+            (a.id, a.headline, a.summary, a.outlet, a.published_at)
+            for a in pending
+        ]
+        # Commit persisted articles and close the Postgres connection before LLM calls.
+        await self.news.session.commit()
         if self.llm is None:
-            for a in pending:
-                c = lexicon_classify(a.headline, a.summary)
+            for art_id, headline, summary, _, _ in pending_items:
+                c = lexicon_classify(headline, summary)
                 self.news.session.add(NewsAnalysis(
-                    article_id=a.id, method="lexicon", prompt_version=None,
+                    article_id=art_id, method="lexicon", prompt_version=None,
                     **{k: v for k, v in c.items() if k != "method"}))
             await self.news.session.flush()
-            return len(pending)
+            return len(pending_items)
 
-        chunks = [pending[i:i + 25] for i in range(0, len(pending), 25)]
+        chunks = [pending_items[i:i + 25] for i in range(0, len(pending_items), 25)]
         sem = asyncio.Semaphore(4)
 
-        async def _classify_chunk(chunk: list[NewsArticle]) -> list[NewsAnalysis]:
+        async def _classify_chunk(
+            chunk: list[tuple[uuid.UUID, str, str | None, str | None, datetime | None]],
+        ) -> list[NewsAnalysis]:
             listing = "\n".join(
-                f"[{i}] {a.headline} — {(a.summary or '(no summary)')[:200]} "
-                f"({a.outlet or 'unknown'}, {a.published_at})"
-                for i, a in enumerate(chunk))
+                f"[{i}] {headline} — {(summary or '(no summary)')[:200]} "
+                f"({outlet or 'unknown'}, {published_at})"
+                for i, (_, headline, summary, outlet, published_at) in enumerate(chunk))
             rows: dict[int, NewsAnalysis] = {}
             async with sem:
                 try:
@@ -166,20 +181,23 @@ class NewsService:
                     for c in result.output.articles:
                         if 0 <= c.index < len(chunk) and c.index not in rows:
                             rows[c.index] = NewsAnalysis(
-                                article_id=chunk[c.index].id,
-                                sentiment=c.sentiment, sentiment_score=c.sentiment_score,
+                                article_id=chunk[c.index][0],
+                                sentiment=c.sentiment[:12],
+                                sentiment_score=c.sentiment_score,
                                 confidence=c.confidence, importance=c.importance,
-                                category=c.category, expected_impact=c.expected_impact,
+                                category=(c.category or "other")[:32],
+                                expected_impact=c.expected_impact,
                                 affected_segments=c.affected_segments,
-                                method=f"llm:{result.usage.model}", prompt_version="v1")
+                                method=f"llm:{result.usage.model}"[:32],
+                                prompt_version="v1")
                 except Exception as exc:
                     log.warning("llm_classification_failed_falling_back",
                                 error=str(exc)[:200])
-            for i, a in enumerate(chunk):
+            for i, (art_id, headline, summary, _, _) in enumerate(chunk):
                 if i not in rows:
-                    lex = lexicon_classify(a.headline, a.summary)
+                    lex = lexicon_classify(headline, summary)
                     rows[i] = NewsAnalysis(
-                        article_id=a.id, method="lexicon", prompt_version=None,
+                        article_id=art_id, method="lexicon", prompt_version=None,
                         **{k: v for k, v in lex.items() if k != "method"})
             return [rows[i] for i in range(len(chunk))]
 
