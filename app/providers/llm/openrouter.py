@@ -53,15 +53,19 @@ class LlmResult[T]:
 class OpenRouterClient:
     def __init__(self, http_raw: httpx.AsyncClient, api_key: str,
                  default_model: str,
-                 fallback_models: list[str] | tuple[str, ...] = ()) -> None:
+                 fallback_models: list[str] | tuple[str, ...] = (),
+                 base_url: str = BASE_URL) -> None:
         if not api_key:
-            raise LlmNotConfigured("OPENROUTER_API_KEY is not set")
+            raise LlmNotConfigured("LLM API key is not set")
         self._http = http_raw
-        self._headers = {
+        self._base_url = base_url
+        headers = {
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
-            "X-Title": "Equity Research Platform",
         }
+        if "openrouter.ai" in base_url:
+            headers["X-Title"] = "Equity Research Platform"
+        self._headers = headers
         self.default_model = default_model
         self.fallback_models = tuple(fallback_models)
 
@@ -79,7 +83,7 @@ class OpenRouterClient:
                 # 400 on it; JSON is enforced by schema-in-prompt + extraction
                 # + one repair round-trip instead (maximum model compatibility).
                 resp = await self._http.post(
-                    BASE_URL, headers=self._headers, timeout=120.0,
+                    self._base_url, headers=self._headers, timeout=120.0,
                     json={"model": model, "messages": messages,
                           # explicit cap: without it OpenRouter reserves
                           # worst-case cost and 402s low-credit accounts

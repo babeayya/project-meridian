@@ -69,10 +69,12 @@ async def build_container(settings: Settings) -> Container:
     registry = ProviderRegistry(
         build_adapters(settings, http), control, call_logger=call_logger.log
     )
-    llm = (OpenRouterClient(http_raw, settings.openrouter_api_key,
-                            settings.llm_model_analysis,
-                            fallback_models=settings.llm_fallback_model_list)
-           if settings.openrouter_api_key else None)
+    llm_key = settings.resolved_llm_api_key
+    llm = (OpenRouterClient(http_raw, llm_key,
+                            settings.resolved_llm_model_analysis,
+                            fallback_models=settings.llm_fallback_model_list,
+                            base_url=settings.resolved_llm_base_url)
+           if llm_key else None)
     return Container(
         settings=settings, engine=engine, session_factory=session_factory,
         http_raw=http_raw, http=http, control=control, registry=registry,

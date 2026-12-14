@@ -89,3 +89,42 @@ def test_settings_has_default_free_fallbacks():
     s = Settings(_env_file=None)
     assert "nvidia/nemotron-3-ultra-550b-a55b:free" in s.llm_fallback_model_list
     assert "openrouter/free" in s.llm_fallback_model_list
+
+
+def test_settings_auto_configures_groq_when_groq_key_present():
+    s = Settings(
+        _env_file=None,
+        groq_api_key="gsk_test",
+        openrouter_api_key="sk-or-test",
+        llm_model_analysis="nvidia/nemotron-3-ultra-550b-a55b:free",
+        llm_model_classify="nvidia/nemotron-3.5-lightning:free",
+    )
+    assert s.resolved_llm_base_url == "https://api.groq.com/openai/v1/chat/completions"
+    assert s.resolved_llm_api_key == "gsk_test"
+    assert s.resolved_llm_model_analysis == "llama-3.3-70b-versatile"
+    assert s.resolved_llm_model_classify == "llama-3.1-8b-instant"
+    assert s.llm_fallback_model_list == ["llama-3.1-8b-instant"]
+
+
+async def test_client_uses_custom_base_url_without_openrouter_header():
+    captured_urls: list[str] = []
+    has_x_title: list[bool] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_urls.append(str(request.url))
+        has_x_title.append("x-title" in request.headers)
+        return httpx.Response(200, json={
+            "model": "llama-3.3-70b-versatile",
+            "choices": [{"message": {"content": '{"answer": "fast"}'}}],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 2},
+        })
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    client = OpenRouterClient(
+        http, "gsk_test", "llama-3.3-70b-versatile",
+        base_url="https://api.groq.com/openai/v1/chat/completions",
+    )
+    res = await client.structured(SampleOut, "sys", "usr")
+    assert res.output.answer == "fast"
+    assert captured_urls == ["https://api.groq.com/openai/v1/chat/completions"]
+    assert has_x_title == [False]

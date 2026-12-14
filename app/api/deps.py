@@ -118,7 +118,7 @@ def get_valuation_service(
 def get_news_service(container: ContainerDep, session: SessionDep) -> NewsService:
     return NewsService(CompanyRepository(session), NewsRepository(session),
                        container.registry, container.llm,
-                       container.settings.llm_model_classify)
+                       container.settings.resolved_llm_model_classify)
 
 
 def get_ai_service(

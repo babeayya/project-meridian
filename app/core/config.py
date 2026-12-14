@@ -48,17 +48,15 @@ class Settings(BaseSettings):
     # Empty ⇒ auth disabled (dev only; startup logs a warning outside dev).
     api_keys: str = ""
 
-    # LLM gateway (AI pipeline, phase 8)
+    # LLM gateway (AI pipeline, phase 8) — supports Groq, OpenRouter, or any
+    # OpenAI-compatible /chat/completions endpoint.
+    groq_api_key: str = ""
     openrouter_api_key: str = ""
+    llm_api_key: str = ""
+    llm_base_url: str = ""
     llm_model_analysis: str = "anthropic/claude-sonnet-4.5"
     llm_model_classify: str = "anthropic/claude-haiku-4.5"
-    llm_fallback_models: str = (
-        "nvidia/nemotron-3-ultra-550b-a55b:free,"
-        "nvidia/nemotron-3.5-super-vl:free,"
-        "meta/muse-ember-1.1:free,"
-        "nvidia/nemotron-3.5-lightning:free,"
-        "openrouter/free"
-    )
+    llm_fallback_models: str | None = None
 
     # Data providers — adapters register only when their key is present.
     alpha_vantage_api_key: str = ""
@@ -84,8 +82,56 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
     @property
+    def resolved_llm_base_url(self) -> str:
+        if self.llm_base_url:
+            return self.llm_base_url
+        if self.groq_api_key and not self.llm_api_key:
+            return "https://api.groq.com/openai/v1/chat/completions"
+        return "https://openrouter.ai/api/v1/chat/completions"
+
+    @property
+    def resolved_llm_api_key(self) -> str:
+        if self.llm_api_key:
+            return self.llm_api_key
+        if self.groq_api_key and "api.groq.com" in self.resolved_llm_base_url:
+            return self.groq_api_key
+        return self.openrouter_api_key
+
+    @property
+    def resolved_llm_model_analysis(self) -> str:
+        if "api.groq.com" in self.resolved_llm_base_url and (
+            self.llm_model_analysis.startswith("anthropic/")
+            or self.llm_model_analysis.endswith(":free")
+            or self.llm_model_analysis == "openrouter/free"
+        ):
+            return "llama-3.3-70b-versatile"
+        return self.llm_model_analysis
+
+    @property
+    def resolved_llm_model_classify(self) -> str:
+        if "api.groq.com" in self.resolved_llm_base_url and (
+            self.llm_model_classify.startswith("anthropic/")
+            or self.llm_model_classify.endswith(":free")
+            or self.llm_model_classify == "openrouter/free"
+        ):
+            return "llama-3.1-8b-instant"
+        return self.llm_model_classify
+
+    @property
     def llm_fallback_model_list(self) -> list[str]:
-        return [m.strip() for m in self.llm_fallback_models.split(",") if m.strip()]
+        if self.llm_fallback_models is not None:
+            return [m.strip() for m in self.llm_fallback_models.split(",") if m.strip()]
+        if "api.groq.com" in self.resolved_llm_base_url:
+            return ["llama-3.1-8b-instant"]
+        if "openrouter.ai" in self.resolved_llm_base_url:
+            return [
+                "nvidia/nemotron-3-ultra-550b-a55b:free",
+                "nvidia/nemotron-3.5-super-vl:free",
+                "meta/muse-ember-1.1:free",
+                "nvidia/nemotron-3.5-lightning:free",
+                "openrouter/free",
+            ]
+        return []
 
 
 @lru_cache
