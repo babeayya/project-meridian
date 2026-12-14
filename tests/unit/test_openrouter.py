@@ -91,6 +91,26 @@ def test_settings_has_default_free_fallbacks():
     assert "openrouter/free" in s.llm_fallback_model_list
 
 
+def test_settings_auto_configures_gemini_when_gemini_key_present():
+    s = Settings(
+        _env_file=None,
+        gemini_api_key="AQ.test_gemini",
+        openrouter_api_key="sk-or-test",
+        llm_model_analysis="nvidia/nemotron-3-ultra-550b-a55b:free",
+        llm_model_classify="nvidia/nemotron-3.5-lightning:free",
+    )
+    assert s.resolved_llm_base_url == (
+        "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+    )
+    assert s.resolved_llm_api_key == "AQ.test_gemini"
+    assert s.resolved_llm_model_analysis == "gemini-3.1-flash-lite"
+    assert s.resolved_llm_model_classify == "gemini-flash-lite-latest"
+    assert s.llm_fallback_model_list == [
+        "gemini-flash-lite-latest",
+        "gemini-3-flash-preview",
+    ]
+
+
 def test_settings_auto_configures_groq_when_groq_key_present():
     s = Settings(
         _env_file=None,

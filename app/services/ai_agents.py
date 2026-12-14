@@ -271,9 +271,8 @@ class AiAgentService:
                            f"Available: {sorted(AGENT_SCHEMAS)}")
         if self.llm is None:
             raise AppError(
-                "LLM not configured — set GROQ_API_KEY (free & fast at "
-                "console.groq.com/keys) or OPENROUTER_API_KEY in .env to enable "
-                "the AI analysis engine.",
+                "LLM not configured — set GEMINI_API_KEY, GROQ_API_KEY, or "
+                "OPENROUTER_API_KEY in .env to enable the AI analysis engine.",
             )
         context = await self._context_for(agent, company_id)
         context_json = json.dumps(context, default=str)

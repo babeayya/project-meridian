@@ -48,8 +48,9 @@ class Settings(BaseSettings):
     # Empty ⇒ auth disabled (dev only; startup logs a warning outside dev).
     api_keys: str = ""
 
-    # LLM gateway (AI pipeline, phase 8) — supports Groq, OpenRouter, or any
-    # OpenAI-compatible /chat/completions endpoint.
+    # LLM gateway (AI pipeline, phase 8) — supports Gemini, Groq, OpenRouter,
+    # or any OpenAI-compatible /chat/completions endpoint.
+    gemini_api_key: str = ""
     groq_api_key: str = ""
     openrouter_api_key: str = ""
     llm_api_key: str = ""
@@ -85,35 +86,51 @@ class Settings(BaseSettings):
     def resolved_llm_base_url(self) -> str:
         if self.llm_base_url:
             return self.llm_base_url
-        if self.groq_api_key and not self.llm_api_key:
-            return "https://api.groq.com/openai/v1/chat/completions"
+        if not self.llm_api_key:
+            if self.gemini_api_key:
+                return "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+            if self.groq_api_key:
+                return "https://api.groq.com/openai/v1/chat/completions"
         return "https://openrouter.ai/api/v1/chat/completions"
 
     @property
     def resolved_llm_api_key(self) -> str:
         if self.llm_api_key:
             return self.llm_api_key
-        if self.groq_api_key and "api.groq.com" in self.resolved_llm_base_url:
+        url = self.resolved_llm_base_url
+        if self.gemini_api_key and "generativelanguage.googleapis.com" in url:
+            return self.gemini_api_key
+        if self.groq_api_key and "api.groq.com" in url:
             return self.groq_api_key
         return self.openrouter_api_key
 
+    @staticmethod
+    def _is_openrouter_model(model: str) -> bool:
+        return (
+            model.startswith("anthropic/")
+            or model.endswith(":free")
+            or model == "openrouter/free"
+        )
+
     @property
     def resolved_llm_model_analysis(self) -> str:
-        if "api.groq.com" in self.resolved_llm_base_url and (
-            self.llm_model_analysis.startswith("anthropic/")
-            or self.llm_model_analysis.endswith(":free")
-            or self.llm_model_analysis == "openrouter/free"
+        url = self.resolved_llm_base_url
+        if "generativelanguage.googleapis.com" in url and self._is_openrouter_model(
+            self.llm_model_analysis
         ):
+            return "gemini-3.1-flash-lite"
+        if "api.groq.com" in url and self._is_openrouter_model(self.llm_model_analysis):
             return "llama-3.3-70b-versatile"
         return self.llm_model_analysis
 
     @property
     def resolved_llm_model_classify(self) -> str:
-        if "api.groq.com" in self.resolved_llm_base_url and (
-            self.llm_model_classify.startswith("anthropic/")
-            or self.llm_model_classify.endswith(":free")
-            or self.llm_model_classify == "openrouter/free"
+        url = self.resolved_llm_base_url
+        if "generativelanguage.googleapis.com" in url and self._is_openrouter_model(
+            self.llm_model_classify
         ):
+            return "gemini-flash-lite-latest"
+        if "api.groq.com" in url and self._is_openrouter_model(self.llm_model_classify):
             return "llama-3.1-8b-instant"
         return self.llm_model_classify
 
@@ -121,9 +138,12 @@ class Settings(BaseSettings):
     def llm_fallback_model_list(self) -> list[str]:
         if self.llm_fallback_models is not None:
             return [m.strip() for m in self.llm_fallback_models.split(",") if m.strip()]
-        if "api.groq.com" in self.resolved_llm_base_url:
+        url = self.resolved_llm_base_url
+        if "generativelanguage.googleapis.com" in url:
+            return ["gemini-flash-lite-latest", "gemini-3-flash-preview"]
+        if "api.groq.com" in url:
             return ["llama-3.1-8b-instant"]
-        if "openrouter.ai" in self.resolved_llm_base_url:
+        if "openrouter.ai" in url:
             return [
                 "nvidia/nemotron-3-ultra-550b-a55b:free",
                 "nvidia/nemotron-3.5-super-vl:free",
